@@ -68,10 +68,33 @@ export function createCodeRunner() {
         const testResults = testCases.length > 0 ? testCases.map(tc => {
           const actual = outputs.join('\n').trim();
           const expected = tc.expectedOutput.trim();
-          const passed = actual === expected || actual.includes(expected);
+          const exactMatch = actual === expected;
+          const containsMatch = actual.includes(expected);
+          
+          if (exactMatch) {
+            return { passed: true, message: '✅ 测试通过' };
+          }
+          
+          if (containsMatch) {
+            const actualLines = actual.split('\n');
+            const expectedLines = expected.split('\n');
+            const extraLines = actualLines.filter(
+              (line, idx) => idx < expectedLines.length ? line !== expectedLines[idx] : true
+            ).filter((line, idx) => idx >= expectedLines.length || !expectedLines.includes(line));
+            
+            const extraInOutput = actualLines.slice(expectedLines.length);
+            if (extraInOutput.length > 0) {
+              return {
+                passed: false,
+                message: `❌ 输出包含多余内容\n期望输出:\n${expected}\n\n实际输出:\n${actual}\n\n⚠️ 多余的输出（第 ${expectedLines.length + 1} 行起）:\n${extraInOutput.map((l, i) => `  第 ${expectedLines.length + i + 1} 行: ${l}`).join('\n')}\n\n提示：请移除多余的 console.log，只保留题目要求的输出`
+              };
+            }
+            return { passed: false, message: `❌ 期望输出与实际不符\n期望: ${expected}\n实际: ${actual}` };
+          }
+          
           return {
-            passed,
-            message: passed ? '✅ 测试通过' : `❌ 期望输出与实际不符\n期望: ${tc.expectedOutput}\n实际: ${outputs.join('\n')}`
+            passed: false,
+            message: `❌ 期望输出与实际不符\n期望:\n${expected}\n\n实际:\n${actual}\n\n${actual.split('\n').length > expected.split('\n').length ? '⚠️ 你的输出行数多于期望，可能有多余的 console.log' : ''}`
           };
         }) : undefined;
 

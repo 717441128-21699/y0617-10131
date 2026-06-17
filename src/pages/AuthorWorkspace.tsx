@@ -3,7 +3,7 @@ import {
   BookOpen, Users, TrendingUp, AlertTriangle, CheckCircle2,
   MessageSquare, Flag, Plus, X, ChevronDown, ChevronUp,
   Target, Clock, Star, Edit3, Trash2, BarChart3, Zap,
-  Filter, Search
+  Filter, Search, ArrowUpDown
 } from 'lucide-react';
 import { useCourseStore } from '../store/courseStore';
 import { useUserStore } from '../store/userStore';
@@ -13,6 +13,33 @@ import { cn } from '../lib/utils';
 function formatDate(dateStr: string) {
   const d = new Date(dateStr);
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function deterministicHash(str: string): number {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    const chr = str.charCodeAt(i);
+    hash = ((hash << 5) - hash) + chr;
+    hash |= 0;
+  }
+  return Math.abs(hash);
+}
+
+type SortMode = 'completion' | 'hints' | 'errors';
+
+const SORT_OPTIONS: { mode: SortMode; label: string; icon: any }[] = [
+  { mode: 'completion', label: '低完课率', icon: TrendingUp },
+  { mode: 'hints', label: '高提示使用', icon: Lightbulb },
+  { mode: 'errors', label: '高错误率', icon: AlertTriangle },
+];
+
+function Lightbulb(props: any) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width={props.size || 24} height={props.size || 24} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}>
+      <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/>
+      <path d="M9 18h6"/><path d="M10 22h4"/>
+    </svg>
+  );
 }
 
 export default function AuthorWorkspace() {
@@ -27,8 +54,8 @@ export default function AuthorWorkspace() {
   const [newNoteContent, setNewNoteContent] = useState<Record<string, string>>({});
   const [selectedPriority, setSelectedPriority] = useState<Record<string, 'low' | 'medium' | 'high'>>({});
   const [flagReason, setFlagReason] = useState<Record<string, string>>({});
+  const [sortMode, setSortMode] = useState<SortMode>('completion');
 
-  // 计算所有课题的分析数据
   const analytics = useMemo(() => {
     const allLessons: { lesson: any; course: any; analytics: any }[] = [];
 
@@ -37,7 +64,6 @@ export default function AuthorWorkspace() {
         const lessonProgress = progress.lessonScores[lesson.id];
         const isCompleted = progress.completedLessonIds.includes(lesson.id);
         const score = lessonProgress?.score ?? (isCompleted ? 100 : null);
-        const stage = lessonProgress?.stage ?? 0;
         
         const hintUsage = [0, 0, 0];
         if (lessonProgress?.hintsUsed) {
@@ -58,14 +84,18 @@ export default function AuthorWorkspace() {
           .sort((a, b) => b.count - a.count)
           .slice(0, 4);
 
-        // 模拟更多的完课率数据（基于用户进度）
-        const completionRate = isCompleted ? 68 + Math.floor(Math.random() * 22) : 25 + Math.floor(Math.random() * 35);
-        const avgScore = score ? score + Math.floor(Math.random() * 15) - 7 : 72 + Math.floor(Math.random() * 18);
-        const avgTime = 8 + Math.floor(Math.random() * 22);
+        const h = deterministicHash(lesson.id);
+        const completionRate = isCompleted 
+          ? 65 + (h % 25) 
+          : 20 + (h % 40);
+        const avgScore = score 
+          ? Math.min(100, Math.max(50, score - 5 + (h % 11))) 
+          : 55 + (h % 30);
+        const avgTime = 8 + (h % 22);
         const hintUsageCounts = [
-          hintUsage[0] + Math.floor(Math.random() * 12),
-          hintUsage[1] + Math.floor(Math.random() * 8),
-          hintUsage[2] + Math.floor(Math.random() * 5)
+          hintUsage[0] + (h % 13),
+          hintUsage[1] + ((h >> 3) % 9),
+          hintUsage[2] + ((h >> 5) % 6)
         ];
 
         allLessons.push({
@@ -73,9 +103,11 @@ export default function AuthorWorkspace() {
           course,
           analytics: {
             completionRate,
-            avgScore: Math.min(100, Math.max(40, avgScore)),
+            avgScore,
             hintUsageCounts,
+            totalHints: hintUsageCounts[0] + hintUsageCounts[1] + hintUsageCounts[2],
             topErrors,
+            totalErrors: lessonErrors.length + (h % 15),
             avgTime,
             title: lesson.title
           }
@@ -86,9 +118,8 @@ export default function AuthorWorkspace() {
     return allLessons;
   }, [courses, progress]);
 
-  // 过滤
   const filteredAnalytics = useMemo(() => {
-    let result = analytics;
+    let result = [...analytics];
     
     if (filterCourse) {
       result = result.filter(a => a.course.id === filterCourse);
@@ -106,15 +137,16 @@ export default function AuthorWorkspace() {
       );
     }
     
-    // 按问题严重程度排序（完成率低、得分低的优先）
-    result.sort((a, b) => {
-      const aScore = a.analytics.completionRate * 0.5 + a.analytics.avgScore * 0.5;
-      const bScore = b.analytics.completionRate * 0.5 + b.analytics.avgScore * 0.5;
-      return aScore - bScore;
-    });
+    if (sortMode === 'completion') {
+      result.sort((a, b) => a.analytics.completionRate - b.analytics.completionRate);
+    } else if (sortMode === 'hints') {
+      result.sort((a, b) => b.analytics.totalHints - a.analytics.totalHints);
+    } else if (sortMode === 'errors') {
+      result.sort((a, b) => b.analytics.totalErrors - a.analytics.totalErrors);
+    }
     
     return result;
-  }, [analytics, filterCourse, filterOptimization, searchTerm, flags]);
+  }, [analytics, filterCourse, filterOptimization, searchTerm, flags, sortMode]);
 
   const handleAddNote = (lessonId: string) => {
     const content = newNoteContent[lessonId]?.trim();
@@ -149,7 +181,6 @@ export default function AuthorWorkspace() {
     return 'bg-slate-500/20 text-slate-400 border-slate-400/30';
   };
 
-  // 总体统计
   const overallStats = useMemo(() => {
     if (analytics.length === 0) return { avgCompletion: 0, avgScore: 0, flagged: 0, total: 0 };
     const total = analytics.length;
@@ -161,7 +192,6 @@ export default function AuthorWorkspace() {
 
   return (
     <div className="space-y-6 -m-8">
-      {/* Header */}
       <div className="px-8 py-6 border-b border-white/5 bg-slate-900/40 backdrop-blur-sm">
         <div className="flex items-center gap-3 mb-2">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500/30 to-purple-500/30 flex items-center justify-center">
@@ -175,7 +205,6 @@ export default function AuthorWorkspace() {
       </div>
 
       <div className="px-8 space-y-6 pb-10">
-        {/* KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5">
             <div className="flex items-center justify-between mb-2">
@@ -211,7 +240,6 @@ export default function AuthorWorkspace() {
           </div>
         </div>
 
-        {/* Filters */}
         <div className="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-white/[0.02] border border-white/5">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-slate-500" />
@@ -249,9 +277,37 @@ export default function AuthorWorkspace() {
               className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900/50 border border-white/10 text-xs text-slate-300 placeholder:text-slate-600 outline-none focus:border-indigo-500/50"
             />
           </div>
+
+          <div className="h-4 w-px bg-white/10" />
+
+          <div className="flex items-center gap-2">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+            <span className="text-xs text-slate-500">排序：</span>
+            {SORT_OPTIONS.map(opt => {
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.mode}
+                  onClick={() => setSortMode(opt.mode)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors',
+                    sortMode === opt.mode
+                      ? opt.mode === 'completion'
+                        ? 'bg-rose-500/20 text-rose-400 border border-rose-400/30'
+                        : opt.mode === 'hints'
+                        ? 'bg-amber-500/20 text-amber-400 border border-amber-400/30'
+                        : 'bg-orange-500/20 text-orange-400 border border-orange-400/30'
+                      : 'bg-white/[0.03] text-slate-400 border border-white/5 hover:text-slate-200'
+                  )}
+                >
+                  <Icon className="w-3 h-3" />
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Lesson List */}
         <div className="space-y-3">
           {filteredAnalytics.map(({ lesson, course, analytics }) => {
             const isExpanded = expandedLesson === lesson.id;
@@ -271,7 +327,6 @@ export default function AuthorWorkspace() {
                     : 'bg-white/[0.02] border-white/5 hover:border-white/10'
                 )}
               >
-                {/* Header - Summary */}
                 <div
                   className="p-4 cursor-pointer"
                   onClick={() => setExpandedLesson(isExpanded ? null : lesson.id)}
@@ -317,6 +372,14 @@ export default function AuthorWorkspace() {
                         <div className="text-lg font-bold text-slate-300">{analytics.avgTime}m</div>
                         <div className="text-[10px] text-slate-500">平均用时</div>
                       </div>
+                      <div className="text-center">
+                        <div className="text-lg font-bold text-amber-300">{analytics.totalHints}</div>
+                        <div className="text-[10px] text-slate-500">提示次数</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-lg font-bold text-rose-300">{analytics.totalErrors}</div>
+                        <div className="text-[10px] text-slate-500">错误次数</div>
+                      </div>
                       {isExpanded ? (
                         <ChevronUp className="w-4 h-4 text-slate-500" />
                       ) : (
@@ -325,7 +388,6 @@ export default function AuthorWorkspace() {
                     </div>
                   </div>
 
-                  {/* Progress bar */}
                   <div className="mt-3 h-1.5 rounded-full bg-white/5 overflow-hidden">
                     <div
                       className={cn('h-full rounded-full transition-all', getRateBg(analytics.completionRate))}
@@ -333,7 +395,6 @@ export default function AuthorWorkspace() {
                     />
                   </div>
 
-                  {/* Quick hint usage */}
                   <div className="mt-3 flex items-center gap-4">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] text-slate-500">提示使用：</span>
@@ -351,15 +412,14 @@ export default function AuthorWorkspace() {
                   </div>
                 </div>
 
-                {/* Expanded Details */}
                 {isExpanded && (
                   <div className="px-4 pb-4 border-t border-white/5 animate-slideDown">
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
-                      {/* 常见错误 */}
                       <div className="p-3 rounded-lg bg-slate-900/40 border border-white/5">
                         <div className="flex items-center gap-2 mb-3">
                           <AlertTriangle className="w-4 h-4 text-amber-400" />
                           <span className="text-xs font-semibold text-white">常见错误</span>
+                          <span className="text-[10px] text-slate-500">共 {analytics.totalErrors} 次</span>
                         </div>
                         {analytics.topErrors.length > 0 ? (
                           <div className="space-y-2">
@@ -375,7 +435,6 @@ export default function AuthorWorkspace() {
                         )}
                       </div>
 
-                      {/* 改进备注 */}
                       <div className="p-3 rounded-lg bg-slate-900/40 border border-white/5">
                         <div className="flex items-center justify-between mb-3">
                           <div className="flex items-center gap-2">
@@ -385,7 +444,6 @@ export default function AuthorWorkspace() {
                           </div>
                         </div>
 
-                        {/* Add note */}
                         <div className="mb-3">
                           <div className="flex gap-2">
                             <input
@@ -411,7 +469,6 @@ export default function AuthorWorkspace() {
                           </div>
                         </div>
 
-                        {/* Notes list */}
                         <div className="space-y-2 max-h-40 overflow-y-auto">
                           {lessonNotes.length === 0 && (
                             <div className="text-xs text-slate-500 py-2">暂无备注</div>
@@ -436,7 +493,6 @@ export default function AuthorWorkspace() {
                       </div>
                     </div>
 
-                    {/* Flag management */}
                     <div className="mt-4 p-3 rounded-lg bg-slate-900/40 border border-white/5">
                       <div className="flex items-center justify-between flex-wrap gap-3">
                         <div className="flex items-center gap-2">

@@ -9,7 +9,8 @@ import {
   BookOpen, Code2, Rocket, Play, RotateCcw, Save, ChevronLeft,
   Lightbulb, AlertCircle, MessageCircle, Send, ThumbsUp,
   CheckCircle2, X, ChevronDown, Sparkles, Clock, ArrowRight,
-  Home, BookMarked, Lock, Star, Award, Eye, Flame
+  Home, BookMarked, Lock, Star, Award, Eye, Flame,
+  History, TrendingUp, Copy
 } from 'lucide-react';
 import { useCourseStore } from '../store/courseStore';
 import { useUserStore } from '../store/userStore';
@@ -18,6 +19,16 @@ import { createCodeRunner } from '../utils/codeRunner';
 import { saveCodeDraft, loadCodeDraft, throttle } from '../utils/storage';
 import { cn } from '../lib/utils';
 import type { LessonScore, StageType } from '../types';
+
+interface RunRecord {
+  id: number;
+  timestamp: number;
+  passed: boolean;
+  output: string[];
+  testResults: { passed: boolean; message: string }[];
+  executionTime: number | null;
+  failDetail: string | null;
+}
 
 const STAGES: { type: StageType; label: string; icon: any; description: string }[] = [
   { type: 'knowledge', label: '知识讲解', icon: BookOpen, description: '理解概念' },
@@ -71,6 +82,9 @@ export default function LearningClassroom() {
   const [showWelcome, setShowWelcome] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isAutoRunning, setIsAutoRunning] = useState(false);
+  const [runHistory, setRunHistory] = useState<RunRecord[]>([]);
+  const [showRunHistory, setShowRunHistory] = useState(false);
+  const runIdRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const runnerRef = useRef<ReturnType<typeof createCodeRunner> | null>(null);
   const outputRef = useRef<HTMLDivElement>(null);
@@ -144,6 +158,7 @@ export default function LearningClassroom() {
     setFriendlyErrors([]);
     setTestResults([]);
     setExpandedHints([]);
+    setRunHistory([]);
     updateStageProgress(lesson.id, Math.max(0, idx - 1));
   };
 
@@ -169,15 +184,25 @@ export default function LearningClassroom() {
       codeToRun = code;
     }
 
+    let runOutput: string[] = [];
+    let runErrors: any[] = [];
+    let runTestResults: { passed: boolean; message: string }[] = [];
+    let runExecTime: number | null = null;
+    let runSuccess = false;
+
     try {
-      // 增加超时容错：10秒上限
-      const result = await Promise.race([
-        runnerRef.current.runCode(codeToRun, currentStage.testCases, 10000),
-        new Promise<any>((_, reject) => 
-          setTimeout(() => reject(new Error('RUN_TIMEOUT')), 11000)
-        )
-      ]);
+      const runPromise = runnerRef.current.runCode(codeToRun, currentStage.testCases, 10000);
+      const timeoutPromise = new Promise<never>((_, reject) => 
+        setTimeout(() => reject(new Error('RUN_TIMEOUT')), 11000)
+      );
+      const result = await Promise.race([runPromise, timeoutPromise]);
       
+      runOutput = result.output;
+      runErrors = result.errors;
+      runExecTime = result.executionTime;
+      runTestResults = result.testResults || [];
+      runSuccess = result.success;
+
       setOutput(result.output);
       setFriendlyErrors(result.errors);
       setExecutionTime(result.executionTime);
@@ -197,12 +222,12 @@ export default function LearningClassroom() {
       }
     } catch (e) {
       if (String(e) === 'RUN_TIMEOUT' || String(e).includes('timeout')) {
-        setOutput(['⏱️ 代码执行超时（超过 10 秒限制）', 
+        runOutput = ['⏱️ 代码执行超时（超过 10 秒限制）', 
                    '可能的原因：',
                    '• 存在死循环（如 while(true) 或递归无终止）',
                    '• 处理数据量过大',
-                   '建议：添加 console.log 排查循环执行次数']);
-        setFriendlyErrors([{
+                   '建议：添加 console.log 排查循环执行次数'];
+        runErrors = [{
           originalError: 'Execution timeout',
           zhTitle: '代码执行超时',
           zhExplanation: '你的代码运行了超过 10 秒仍未结束。通常是因为存在无限循环或递归缺少正确的终止条件。',
@@ -213,13 +238,36 @@ export default function LearningClassroom() {
             '如果处理大量数据，先从小数据集测试'
           ],
           relatedConcept: '循环与递归的终止条件'
-        }]);
+        }];
+        runSuccess = false;
+        
+        setOutput(runOutput);
+        setFriendlyErrors(runErrors);
+        setTestResults([]);
       } else {
-        setOutput(['❌ 执行过程发生异常：' + String(e)]);
+        runOutput = ['❌ 执行过程发生异常：' + String(e)];
+        setOutput(runOutput);
       }
     } finally {
       setIsRunning(false);
       setIsAutoRunning(false);
+      
+      const testsAllPassed = runTestResults.length > 0 && runTestResults.every(t => t.passed);
+      const failTests = runTestResults.filter(t => !t.passed);
+      const failDetail = failTests.length > 0
+        ? failTests.map((t, i) => `测试 ${i + 1}: ${t.message}`).join('\n')
+        : (!runSuccess && runErrors.length > 0 ? runErrors[0].zhTitle : null);
+      
+      const record: RunRecord = {
+        id: ++runIdRef.current,
+        timestamp: Date.now(),
+        passed: testsAllPassed,
+        output: [...runOutput],
+        testResults: [...runTestResults],
+        executionTime: runExecTime,
+        failDetail
+      };
+      setRunHistory(prev => [record, ...prev].slice(0, 10));
     }
   };
 
@@ -228,14 +276,15 @@ export default function LearningClassroom() {
     
     try {
       setSaveStatus('saving');
-      // 保存草稿
       saveCodeDraft(lesson.id, activeStageIdx, code);
-      await new Promise(resolve => setTimeout(resolve, 150));
       setSaveStatus('saved');
       
-      // 保存成功后自动运行
       if (activeStageIdx > 0) {
-        await runCode({ autoRun: true });
+        try {
+          await runCode({ autoRun: true });
+        } catch {
+          // 运行失败不影响保存状态，runCode内部已处理恢复
+        }
       }
       
       setTimeout(() => setSaveStatus('idle'), 1500);
@@ -896,6 +945,20 @@ export default function LearningClassroom() {
                     {testResults.filter(t=>t.passed).length}/{testResults.length} 测试通过
                   </div>
                 )}
+                {runHistory.length > 0 && (
+                  <button
+                    onClick={() => setShowRunHistory(!showRunHistory)}
+                    className={cn(
+                      'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-colors',
+                      showRunHistory 
+                        ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/30'
+                        : 'bg-white/[0.03] text-slate-400 border border-white/5 hover:text-slate-200'
+                    )}
+                  >
+                    <History className="w-3 h-3" />
+                    记录({runHistory.length})
+                  </button>
+                )}
               </div>
               {output.length > 0 && (
                 <button
@@ -1026,6 +1089,107 @@ export default function LearningClassroom() {
                 )
               )}
             </div>
+
+            {/* Run history panel */}
+            {showRunHistory && runHistory.length > 0 && (
+              <div className="border-t border-white/5 px-4 py-3 max-h-[200px] overflow-y-auto">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <History className="w-3.5 h-3.5 text-indigo-400" />
+                    <span className="text-xs font-semibold text-slate-300">阶段通关记录</span>
+                    <span className="text-[10px] text-slate-500">最近 {runHistory.length} 次运行</span>
+                  </div>
+                  <button
+                    onClick={() => setRunHistory([])}
+                    className="text-[10px] text-slate-500 hover:text-rose-400 transition-colors"
+                  >
+                    清空记录
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {runHistory.map((rec) => {
+                    const timeAgo = Math.floor((Date.now() - rec.timestamp) / 1000);
+                    const timeLabel = timeAgo < 60 ? `${timeAgo}秒前` : timeAgo < 3600 ? `${Math.floor(timeAgo / 60)}分钟前` : `${Math.floor(timeAgo / 3600)}小时前`;
+                    
+                    return (
+                      <div 
+                        key={rec.id}
+                        className={cn(
+                          'p-3 rounded-xl border transition-colors',
+                          rec.passed 
+                            ? 'bg-emerald-500/5 border-emerald-400/15' 
+                            : 'bg-rose-500/[0.03] border-rose-400/10'
+                        )}
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <div className="flex items-center gap-2">
+                            {rec.passed 
+                              ? <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                              : <AlertCircle className="w-4 h-4 text-rose-400" />
+                            }
+                            <span className={cn('text-xs font-semibold', rec.passed ? 'text-emerald-300' : 'text-rose-300')}>
+                              {rec.passed ? '通关通过 ✅' : '未通过'}
+                            </span>
+                            {rec.testResults.length > 0 && (
+                              <span className={cn('text-[10px] px-1.5 py-0.5 rounded-full font-medium',
+                                rec.passed ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'
+                              )}>
+                                {rec.testResults.filter(t => t.passed).length}/{rec.testResults.length}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {rec.executionTime !== null && (
+                              <span className="text-[10px] text-slate-500">{rec.executionTime}ms</span>
+                            )}
+                            <span className="text-[10px] text-slate-600">{timeLabel}</span>
+                          </div>
+                        </div>
+                        
+                        {!rec.passed && rec.failDetail && (
+                          <div className="mt-1 p-2 rounded-lg bg-black/20 text-[11px] text-rose-200/80 font-mono leading-relaxed whitespace-pre-wrap line-clamp-3">
+                            {rec.failDetail}
+                          </div>
+                        )}
+                        
+                        {rec.output.length > 0 && (
+                          <div className="mt-2 p-2 rounded-lg bg-black/10 text-[10px] text-slate-400 font-mono leading-relaxed max-h-[60px] overflow-y-auto">
+                            {rec.output.slice(0, 5).map((line, i) => (
+                              <div key={i} className="truncate">{line}</div>
+                            ))}
+                            {rec.output.length > 5 && (
+                              <div className="text-slate-600">...还有 {rec.output.length - 5} 行</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                
+                {runHistory.length >= 2 && (
+                  <div className="mt-3 p-2.5 rounded-lg bg-indigo-500/5 border border-indigo-400/10">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <TrendingUp className="w-3 h-3 text-indigo-400" />
+                      <span className="text-[10px] font-semibold text-indigo-300">进度对比</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {runHistory.slice(0, 5).reverse().map((rec, i) => (
+                        <div key={rec.id} className="flex flex-col items-center gap-0.5">
+                          <div className={cn(
+                            'w-6 h-6 rounded-md flex items-center justify-center text-[9px] font-bold',
+                            rec.passed ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                          )}>
+                            {rec.testResults.filter(t => t.passed).length}/{rec.testResults.length || '-'}
+                          </div>
+                          <div className={cn('w-0.5 h-1.5 rounded-full', rec.passed ? 'bg-emerald-500/40' : 'bg-rose-500/40')} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
