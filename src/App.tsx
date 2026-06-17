@@ -4,6 +4,7 @@ import Dashboard from "@/pages/Dashboard";
 import CourseList from "@/pages/CourseList";
 import LearningClassroom from "@/pages/LearningClassroom";
 import Analytics from "@/pages/Analytics";
+import AuthorWorkspace from "@/pages/AuthorWorkspace";
 import NotFound from "@/pages/NotFound";
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
         <Route element={<Layout><CourseList /></Layout>} path="/courses" />
         <Route element={<Layout><LearningClassroom /></Layout>} path="/course/:courseId/lesson/:lessonId" />
         <Route element={<Layout><Analytics /></Layout>} path="/analytics" />
+        <Route element={<Layout><AuthorWorkspace /></Layout>} path="/author" />
         <Route element={<Layout><NotFound /></Layout>} path="*" />
       </Routes>
     </Router>

@@ -1,9 +1,9 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Search, Filter, Lock, Clock, Users, ChevronDown,
   Star, CheckCircle2, BookOpen, Zap, ArrowRight,
-  GraduationCap
+  GraduationCap, AlertCircle, X
 } from 'lucide-react';
 import { useCourseStore } from '../store/courseStore';
 import { useUserStore } from '../store/userStore';
@@ -26,11 +26,24 @@ const CATEGORY_LABEL: Record<Category, { label: string; icon: string }> = {
 export default function CourseList() {
   const navigate = useNavigate();
   const { courses } = useCourseStore();
-  const { progress, isLessonUnlocked } = useUserStore();
+  const { progress, isLessonUnlocked, isCourseUnlocked } = useUserStore();
   const [categoryFilter, setCategoryFilter] = useState<Category | 'all'>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<Difficulty | 'all'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
+  const [unlockMessage, setUnlockMessage] = useState<string | null>(null);
+
+  // 从重定向中读取解锁提示
+  useEffect(() => {
+    const msg = sessionStorage.getItem('unlock_message');
+    if (msg) {
+      setUnlockMessage(msg);
+      sessionStorage.removeItem('unlock_message');
+      // 4秒后自动消失
+      const t = setTimeout(() => setUnlockMessage(null), 4000);
+      return () => clearTimeout(t);
+    }
+  }, []);
 
   const allLessons = courses.flatMap(c => c.lessons.map(l => ({
     id: l.id,
@@ -65,6 +78,24 @@ export default function CourseList() {
 
   return (
     <div className="max-w-[1400px] mx-auto space-y-6 animate-fadeIn">
+      {/* 解锁提示 banner */}
+      {unlockMessage && (
+        <div className="relative p-4 rounded-xl bg-amber-500/10 border border-amber-400/30 flex items-start gap-3 animate-slideDown">
+          <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <div className="text-sm font-semibold text-amber-300">🔒 该内容尚未解锁</div>
+            <div className="text-xs text-amber-400/80 mt-1">{unlockMessage}</div>
+            <div className="text-xs text-slate-500 mt-2">请先完成下方标记为「可学习」的内容</div>
+          </div>
+          <button 
+            onClick={() => setUnlockMessage(null)}
+            className="text-slate-500 hover:text-slate-300 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>

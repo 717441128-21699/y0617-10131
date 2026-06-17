@@ -1232,8 +1232,6 @@ console.log(binarySearch(sortedArr, 99));  // 应输出 -1
   
   while (left <= right) {
     let mid = Math.floor((left + right) / 2);
-    console.log("查找范围：left=" + left + ", mid=" + mid + ", right=" + right);
-    
     if (arr[mid] === target) {
       return mid;
     } else if (arr[mid] < target) {
@@ -1248,9 +1246,9 @@ console.log(binarySearch(sortedArr, 99));  // 应输出 -1
 
 let sortedArr = [2, 5, 8, 12, 16, 23, 38, 56, 72, 91];
 
-console.log("找到 23 索引：", binarySearch(sortedArr, 23));
-console.log("找到 5 索引：", binarySearch(sortedArr, 5));
-console.log("找到 99 索引：", binarySearch(sortedArr, 99));`,
+console.log(binarySearch(sortedArr, 23));
+console.log(binarySearch(sortedArr, 5));
+console.log(binarySearch(sortedArr, 99));`,
             hints: [
               { level: 1, cost: 5, content: '核心是 while (left <= right) 循环，内部用 if-else 三条分支。注意 mid 要取整数（Math.floor）' },
               { level: 2, cost: 15, codeSnippet: 'let mid = Math.floor((left + right) / 2);\nif (arr[mid] === target) return mid;\nelse if (arr[mid] < target) left = mid + 1;\nelse right = mid - 1;', content: '核心逻辑：' },

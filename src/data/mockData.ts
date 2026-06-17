@@ -30,7 +30,8 @@ export const defaultProgress: UserProgress = {
       unlockedAt: new Date().toISOString()
     }
   ],
-  unlockedAt: {}
+  unlockedAt: {},
+  errorRecords: {}
 };
 
 export const initialDiscussions: Discussion[] = [

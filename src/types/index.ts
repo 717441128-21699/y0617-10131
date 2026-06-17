@@ -72,6 +72,11 @@ export interface Achievement {
   unlockedAt: string;
 }
 
+export interface ErrorRecord {
+  title: string;
+  timestamp: string;
+}
+
 export interface UserProgress {
   userId: string;
   completedLessonIds: string[];
@@ -81,6 +86,7 @@ export interface UserProgress {
   streakDays: number;
   achievements: Achievement[];
   unlockedAt: Record<string, string>;
+  errorRecords: Record<string, ErrorRecord[]>;
 }
 
 export interface User {
@@ -138,4 +144,25 @@ export interface LessonAnalytics {
   topErrors: { type: string; count: number }[];
   avgTimeSpent: number;
   title: string;
+}
+
+export interface AuthorNote {
+  id: string;
+  lessonId: string;
+  content: string;
+  createdAt: string;
+  author: string;
+}
+
+export interface OptimizationFlag {
+  lessonId: string;
+  flagged: boolean;
+  priority: 'low' | 'medium' | 'high';
+  reason: string;
+  updatedAt: string;
+}
+
+export interface AuthorViewState {
+  notes: Record<string, AuthorNote[]>;
+  flags: Record<string, OptimizationFlag>;
 }

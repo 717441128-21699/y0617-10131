@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, BookOpen, BarChart3, User, Trophy, 
-  ChevronRight, Flame, Sparkles, LogOut
+  ChevronRight, Flame, Sparkles, LogOut, Wrench
 } from 'lucide-react';
 import { useUserStore } from '../../store/userStore';
 import { cn } from '../../lib/utils';
@@ -10,6 +10,7 @@ const navItems = [
   { path: '/', label: '学习仪表盘', icon: LayoutDashboard },
   { path: '/courses', label: '课程中心', icon: BookOpen },
   { path: '/analytics', label: '数据分析', icon: BarChart3 },
+  { path: '/author', label: '作者工作台', icon: Wrench },
 ];
 
 export default function Layout({ children }: { children: React.ReactNode }) {

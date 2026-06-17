@@ -12,6 +12,13 @@ interface UserState {
   completeLesson: (lessonId: string, finalScore: number) => void;
   recordError: (lessonId: string, errorTitle: string) => void;
   isLessonUnlocked: (lessonId: string, allLessons: { id: string; prerequisiteLessonIds: string[] }[]) => boolean;
+  isCourseUnlocked: (courseId: string, allCourses: { id: string; prerequisiteCourseIds: string[]; lessons: { id: string }[]; title: string }[]) => boolean;
+  isLessonFullyAccessible: (
+    lessonId: string, 
+    courseId: string,
+    allLessons: { id: string; prerequisiteLessonIds: string[] }[],
+    allCourses: { id: string; prerequisiteCourseIds: string[]; lessons: { id: string }[]; title: string }[]
+  ) => { unlocked: boolean; reason: string; redirectTo: string | null };
   getScoreForLesson: (lessonId: string) => number;
 }
 
@@ -159,7 +166,21 @@ export const useUserStore = create<UserState>((set, get) => {
             }
           }
         };
-        const newProgress = { ...state.progress, lessonScores: newScores };
+        
+        const existingErrors = state.progress.errorRecords?.[lessonId] || [];
+        const newErrorRecords = {
+          ...(state.progress.errorRecords || {}),
+          [lessonId]: [
+            ...existingErrors,
+            { title: errorTitle, timestamp: new Date().toISOString() }
+          ].slice(-50) // 只保留最近50条
+        };
+        
+        const newProgress = { 
+          ...state.progress, 
+          lessonScores: newScores,
+          errorRecords: newErrorRecords
+        };
         saveToStorage('user_progress', newProgress);
         return { progress: newProgress };
       });
@@ -174,6 +195,59 @@ export const useUserStore = create<UserState>((set, get) => {
       return lesson.prerequisiteLessonIds.every(prereqId =>
         progress.completedLessonIds.includes(prereqId)
       );
+    },
+
+    isCourseUnlocked: (courseId, allCourses) => {
+      const { progress } = get();
+      const course = allCourses.find(c => c.id === courseId);
+      if (!course) return false;
+      if (course.prerequisiteCourseIds.length === 0) return true;
+      
+      for (const prereqCourseId of course.prerequisiteCourseIds) {
+        const prereqCourse = allCourses.find(c => c.id === prereqCourseId);
+        if (!prereqCourse) continue;
+        const allPrereqLessonsDone = prereqCourse.lessons.every(l =>
+          progress.completedLessonIds.includes(l.id)
+        );
+        if (!allPrereqLessonsDone) return false;
+      }
+      return true;
+    },
+
+    isLessonFullyAccessible: (lessonId, courseId, allLessons, allCourses) => {
+      const { progress } = get();
+      
+      const course = allCourses.find(c => c.id === courseId);
+      if (!course) {
+        return { unlocked: false, reason: '课程不存在', redirectTo: '/courses' };
+      }
+
+      const courseUnlocked = get().isCourseUnlocked(courseId, allCourses);
+      if (!courseUnlocked) {
+        const prereqNames = course.prerequisiteCourseIds
+          .map(pid => allCourses.find(c => c.id === pid)?.title)
+          .filter(Boolean)
+          .join('、');
+        return { 
+          unlocked: false, 
+          reason: `需要先完成前置课程：${prereqNames}`, 
+          redirectTo: '/courses' 
+        };
+      }
+
+      const lessonUnlocked = get().isLessonUnlocked(lessonId, allLessons);
+      if (!lessonUnlocked) {
+        const lesson = allLessons.find(l => l.id === lessonId);
+        if (lesson && lesson.prerequisiteLessonIds.length > 0) {
+          return { 
+            unlocked: false, 
+            reason: '需要先完成前置课题', 
+            redirectTo: `/courses` 
+          };
+        }
+      }
+
+      return { unlocked: true, reason: '', redirectTo: null };
     },
 
     getScoreForLesson: (lessonId) => {

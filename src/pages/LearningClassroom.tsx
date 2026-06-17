@@ -41,7 +41,7 @@ export default function LearningClassroom() {
   const { courseId, lessonId } = useParams();
   const navigate = useNavigate();
   const { courses, findLesson } = useCourseStore();
-  const { user, progress, useHint, updateStageProgress, completeLesson, recordError, isLessonUnlocked, getScoreForLesson } = useUserStore();
+  const { user, progress, useHint, updateStageProgress, completeLesson, recordError, isLessonUnlocked, isLessonFullyAccessible, getScoreForLesson } = useUserStore();
   const { discussions: allDiscussions, fetchDiscussions, addDiscussion, toggleLike, addReply } = useDiscussionStore();
 
   const found = findLesson(lessonId || '');
@@ -69,6 +69,8 @@ export default function LearningClassroom() {
   const [leftPaneWidth, setLeftPaneWidth] = useState(42);
   const [isDragging, setIsDragging] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [isAutoRunning, setIsAutoRunning] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const runnerRef = useRef<ReturnType<typeof createCodeRunner> | null>(null);
   const outputRef = useRef<HTMLDivElement>(null);
@@ -79,12 +81,17 @@ export default function LearningClassroom() {
     return () => { runnerRef.current?.cleanup(); };
   }, []);
 
-  // Check unlock
+  // Check unlock (enhanced)
   useEffect(() => {
-    if (lesson && !isLessonUnlocked(lesson.id, allLessons)) {
-      navigate('/courses');
+    if (lesson && course && courseId && lessonId) {
+      const access = isLessonFullyAccessible(lessonId, courseId, allLessons, courses);
+      if (!access.unlocked && access.redirectTo) {
+        // 存储提示信息，重定向后显示
+        sessionStorage.setItem('unlock_message', access.reason);
+        navigate(access.redirectTo);
+      }
     }
-  }, [lesson, allLessons, isLessonUnlocked, navigate]);
+  }, [lesson, course, courseId, lessonId, allLessons, courses, isLessonFullyAccessible, navigate]);
 
   // Initialize active stage from progress
   useEffect(() => {
@@ -140,9 +147,16 @@ export default function LearningClassroom() {
     updateStageProgress(lesson.id, Math.max(0, idx - 1));
   };
 
-  const runCode = async () => {
+  const runCode = async (options: { autoRun?: boolean } = {}) => {
     if (!lesson || !runnerRef.current) return;
-    setIsRunning(true);
+    const { autoRun = false } = options;
+    
+    if (autoRun) {
+      setIsAutoRunning(true);
+    } else {
+      setIsRunning(true);
+    }
+    
     setOutput([]);
     setFriendlyErrors([]);
     setTestResults([]);
@@ -151,47 +165,98 @@ export default function LearningClassroom() {
     const currentStage = lesson.stages[activeStageIdx];
     let codeToRun = code;
 
-    // For fill-blank: replace placeholders with user's version
     if (currentStage.type === 'fill-blank' && currentStage.blanks) {
       codeToRun = code;
     }
 
     try {
-      const result = await runnerRef.current.runCode(codeToRun, currentStage.testCases);
+      // 增加超时容错：10秒上限
+      const result = await Promise.race([
+        runnerRef.current.runCode(codeToRun, currentStage.testCases, 10000),
+        new Promise<any>((_, reject) => 
+          setTimeout(() => reject(new Error('RUN_TIMEOUT')), 11000)
+        )
+      ]);
+      
       setOutput(result.output);
       setFriendlyErrors(result.errors);
       setExecutionTime(result.executionTime);
       if (result.testResults) setTestResults(result.testResults);
 
-      // Record errors for analytics
       if (result.errors.length > 0) {
         result.errors.forEach(e => recordError(lesson.id, e.zhTitle));
       }
 
-      // Mark stage as passed if:
-      // - knowledge stage: any run (or nothing to run)
-      // - fill-blank: all tests passed
-      // - implementation: all tests passed OR at least successful run
       const testsAllPassed = result.testResults ? result.testResults.every(t => t.passed) : true;
       if (result.success && testsAllPassed && result.output.length > 0) {
         updateStageProgress(lesson.id, activeStageIdx);
-        // If final stage
         if (activeStageIdx === lesson.stages.length - 1) {
           const score = getScoreForLesson(lesson.id);
           completeLesson(lesson.id, score);
         }
       }
     } catch (e) {
-      setOutput([String(e)]);
+      if (String(e) === 'RUN_TIMEOUT' || String(e).includes('timeout')) {
+        setOutput(['⏱️ 代码执行超时（超过 10 秒限制）', 
+                   '可能的原因：',
+                   '• 存在死循环（如 while(true) 或递归无终止）',
+                   '• 处理数据量过大',
+                   '建议：添加 console.log 排查循环执行次数']);
+        setFriendlyErrors([{
+          originalError: 'Execution timeout',
+          zhTitle: '代码执行超时',
+          zhExplanation: '你的代码运行了超过 10 秒仍未结束。通常是因为存在无限循环或递归缺少正确的终止条件。',
+          fixSuggestions: [
+            '检查 while 循环的条件是否会在某个时刻变为 false',
+            '确认递归函数有基础情形（停止条件）',
+            '在循环内添加 console.log 跟踪执行次数，帮助定位问题',
+            '如果处理大量数据，先从小数据集测试'
+          ],
+          relatedConcept: '循环与递归的终止条件'
+        }]);
+      } else {
+        setOutput(['❌ 执行过程发生异常：' + String(e)]);
+      }
     } finally {
       setIsRunning(false);
+      setIsAutoRunning(false);
+    }
+  };
+
+  const saveAndRun = async () => {
+    if (!lesson) return;
+    
+    try {
+      setSaveStatus('saving');
+      // 保存草稿
+      saveCodeDraft(lesson.id, activeStageIdx, code);
+      await new Promise(resolve => setTimeout(resolve, 150));
+      setSaveStatus('saved');
+      
+      // 保存成功后自动运行
+      if (activeStageIdx > 0) {
+        await runCode({ autoRun: true });
+      }
+      
+      setTimeout(() => setSaveStatus('idle'), 1500);
+    } catch (e) {
+      setSaveStatus('error');
+      console.error('保存失败:', e);
+      setTimeout(() => setSaveStatus('idle'), 2000);
     }
   };
 
   const resetCode = () => {
     if (!lesson) return;
-    setCode(lesson.stages[activeStageIdx].starterCode);
-    saveCodeDraft(lesson.id, activeStageIdx, lesson.stages[activeStageIdx].starterCode);
+    const starter = lesson.stages[activeStageIdx].starterCode;
+    setCode(starter);
+    try {
+      saveCodeDraft(lesson.id, activeStageIdx, starter);
+      setSaveStatus('saved');
+      setTimeout(() => setSaveStatus('idle'), 1200);
+    } catch {
+      // ignore save errors on reset
+    }
     setOutput([]);
     setFriendlyErrors([]);
     setTestResults([]);
@@ -701,14 +766,43 @@ export default function LearningClassroom() {
                 重置
               </button>
               <button
-                onClick={() => lesson && saveCodeDraft(lesson.id, activeStageIdx, code)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 bg-white/[0.03] border border-white/5 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                onClick={saveAndRun}
+                disabled={saveStatus === 'saving' || isAutoRunning}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                  saveStatus === 'saved' 
+                    ? 'text-emerald-300 bg-emerald-500/10 border border-emerald-400/30'
+                    : saveStatus === 'error'
+                    ? 'text-rose-300 bg-rose-500/10 border border-rose-400/30'
+                    : saveStatus === 'saving'
+                    ? 'text-indigo-300 bg-indigo-500/10 border border-indigo-400/30 cursor-wait'
+                    : 'text-slate-400 bg-white/[0.03] border border-white/5 hover:text-slate-200 hover:bg-white/[0.06]'
+                )}
               >
-                <Save className="w-3.5 h-3.5" />
-                保存
+                {saveStatus === 'saving' || isAutoRunning ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin" />
+                    {isAutoRunning ? '保存并运行中...' : '保存中...'}
+                  </>
+                ) : saveStatus === 'saved' ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    已保存
+                  </>
+                ) : saveStatus === 'error' ? (
+                  <>
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    保存失败
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    保存并运行
+                  </>
+                )}
               </button>
               <button
-                onClick={runCode}
+                onClick={() => runCode()}
                 disabled={isRunning}
                 className={cn(
                   'inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all shadow-md',
@@ -717,7 +811,7 @@ export default function LearningClassroom() {
                 style={{ background: 'linear-gradient(135deg, #10b981 0%, #0ea5e9 100%)', color: 'white' }}
               >
                 <Play className={cn('w-3.5 h-3.5', isRunning && 'animate-pulse')} />
-                {isRunning ? '运行中...' : '运行代码'}
+                {isRunning ? '运行中...' : '手动运行'}
               </button>
             </div>
           </div>
