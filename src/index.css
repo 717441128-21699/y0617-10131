@@ -1,0 +1,233 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.6;
+  font-weight: 400;
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html, body, #root {
+  height: 100%;
+  background: #0a0f1e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(102, 126, 234, 0.4);
+}
+
+/* 选中文本颜色 */
+::selection {
+  background: rgba(102, 126, 234, 0.4);
+  color: #ffffff;
+}
+
+/* Markdown code blocks within prose */
+.prose pre {
+  border-radius: 0.75rem !important;
+  margin: 1.25rem 0 !important;
+  padding: 1.25rem !important;
+  font-family: 'JetBrains Mono', Consolas, monospace !important;
+  font-size: 12.5px !important;
+  line-height: 1.7 !important;
+  overflow-x: auto !important;
+}
+
+.prose code {
+  font-family: 'JetBrains Mono', Consolas, monospace !important;
+  font-size: 0.85em !important;
+}
+
+.prose pre code {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  font-size: inherit !important;
+}
+
+.prose h1 {
+  font-family: 'DM Serif Display', Georgia, serif !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em !important;
+  line-height: 1.2 !important;
+  margin-bottom: 1.5rem !important;
+  padding-bottom: 0.75rem !important;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+.prose h2 {
+  font-family: 'DM Serif Display', Georgia, serif !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.005em !important;
+  line-height: 1.3 !important;
+  margin-top: 2.5rem !important;
+  margin-bottom: 1rem !important;
+}
+.prose h3 {
+  font-weight: 600 !important;
+  margin-top: 2rem !important;
+  color: #e2e8f0 !important;
+}
+.prose h4 {
+  font-weight: 600 !important;
+}
+
+.prose table {
+  width: 100% !important;
+  border-collapse: collapse !important;
+  margin: 1.5rem 0 !important;
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 13px !important;
+}
+.prose th, .prose td {
+  padding: 0.85rem 1rem !important;
+  border: 1px solid rgba(255,255,255,0.08) !important;
+  text-align: left !important;
+  vertical-align: middle;
+}
+.prose th {
+  font-weight: 600 !important;
+  background: rgba(255,255,255,0.04) !important;
+  white-space: nowrap;
+}
+.prose blockquote {
+  border-left-width: 4px !important;
+  padding: 0.75rem 1rem 0.75rem 1.25rem !important;
+  margin: 1.25rem 0 !important;
+  font-size: 14px !important;
+}
+.prose p {
+  line-height: 1.85 !important;
+  margin: 1rem 0 !important;
+}
+.prose ul, .prose ol {
+  padding-left: 1.5rem !important;
+  margin: 1rem 0 !important;
+}
+.prose li {
+  margin: 0.5rem 0 !important;
+  line-height: 1.7 !important;
+}
+.prose li::marker {
+  color: rgba(102,126,234,0.8);
+}
+.prose a {
+  text-decoration: none;
+  font-weight: 500;
+}
+.prose a:hover {
+  text-decoration: underline;
+}
+.prose strong {
+  font-weight: 600 !important;
+}
+.prose hr {
+  border-color: rgba(255,255,255,0.08) !important;
+  margin: 2rem 0 !important;
+}
+.prose img {
+  border-radius: 12px;
+  margin: 1.5rem 0;
+}
+
+/* CodeMirror overrides */
+.cm-editor {
+  height: 100% !important;
+  font-size: 13px !important;
+}
+.cm-scroller {
+  overflow: auto !important;
+  padding: 1rem 0 !important;
+}
+.cm-content {
+  padding: 0 1rem !important;
+  font-family: 'JetBrains Mono', Consolas, monospace !important;
+}
+.cm-line {
+  line-height: 1.75 !important;
+}
+.cm-gutterElement {
+  font-family: 'JetBrains Mono', Consolas, monospace !important;
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(102,126,234,0.4); }
+  50% { box-shadow: 0 0 0 8px rgba(102,126,234,0); }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes bounceIn {
+  0% { transform: scale(0.3); opacity: 0; }
+  50% { transform: scale(1.05); }
+  70% { transform: scale(0.9); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.animate-fadeIn { animation: fadeIn 0.4s ease-out both; }
+.animate-slideDown { animation: slideDown 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-slideUp { animation: slideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-shimmer { animation: shimmer 2.5s ease-in-out infinite; }
+.animate-pulseGlow { animation: pulseGlow 2s ease-in-out infinite; }
+.animate-float { animation: float 4s ease-in-out infinite; }
+.animate-bounceIn { animation: bounceIn 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55) both; }
+
+/* 卡片入场错开 */
+.stagger-1 { animation-delay: 30ms; }
+.stagger-2 { animation-delay: 60ms; }
+.stagger-3 { animation-delay: 90ms; }
+.stagger-4 { animation-delay: 120ms; }
+.stagger-5 { animation-delay: 150ms; }
+.stagger-6 { animation-delay: 180ms; }
+
+/* Line clamp utilities */
+.line-clamp-1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Focus outline */
+button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 2px solid rgba(102,126,234,0.6);
+  outline-offset: 2px;
+}
